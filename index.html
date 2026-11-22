@@ -391,6 +391,12 @@ body.m-dopa { --bg: #f3e4ef; --felt: #6a2a5c; --felt-d: #43163b; --felt-l: #8a3c
 body.m-dopadopa { --bg: #e3e0f5; --felt: #2a2f7a; --felt-d: #151a4d; --felt-l: #4a3ca0; }
 @media (prefers-color-scheme: dark) { body.m-dopa { --bg: #1d0f1a; } body.m-dopadopa { --bg: #0d0f26; } }
 html, body { touch-action: manipulation; }
+.sheet.kf { width: min(980px, 100%); }
+.sheet.kf .info, .sheet.kf .info .kv, .sheet.kf .info .lbl, .sheet.kf .info .round, .sheet.kf .chips { color: var(--fg); }
+.sheet.kf .info b { color: var(--fg); }
+.sheet.kf .info { background: rgba(128,128,128,.15); }
+.sheet.kf .seatbox { background: rgba(128,128,128,.12); color: var(--fg); }
+.kf-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line, #8884); }
 </style>
 <div id="app">
   <header class="top">
@@ -928,6 +934,13 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
       // pair/triplet types
       var dragons = 0, dragonPair = (pair >= 31 && pair <= 33), winds = 0, windPair = (pair >= 27 && pair <= 30);
       sets.forEach(function (s) { if (s.k !== 'seq') { if (s.t >= 31 && s.t <= 33) dragons++; else if (s.t >= 27 && s.t <= 30) winds++; } });
+      // the player's own pulled-out 北 (nuki) also count as used for 大四喜/小四喜: 3+ pulled 北 = a 北 triplet, 2 = a 北 pair
+      var nukiN2 = (ctx.nuki || []).length;
+      var northSet = sets.some(function (s) { return s.k !== 'seq' && s.t === 30; });
+      if (winds < 4 && !northSet) {
+        if (nukiN2 >= 3) winds++;
+        else if (nukiN2 >= 2 && pair !== 30) windPair = true;
+      }
       if (dragons === 3) YM.push('大三元');
       if (winds === 4) YM.push('大四喜'); else if (winds === 3 && windPair) YM.push('小四喜');
       if (allHonor) YM.push('字一色');
@@ -1214,6 +1227,10 @@ if (typeof module !== 'undefined' && module.exports) require('./score.js');
   // ---------- hand setup ----------
   G.startHand = function (preset) {
     var tiles = preset ? preset.slice() : MJ.shuffle(MJ.buildTiles(this.mode, this.rng), this.rng);
+    var rec = null;
+    if (this.recording) rec = {   // kifu: the full deal order + every response, enough to replay the hand
+      pre: { P: this.P.map(function (p) { return { score: p.score, chips: p.chips }; }), roundWind: this.roundWind, kyoku: this.kyoku, dealer: this.dealer, honba: this.honba, kyotaku: this.kyotaku, handNo: this.handNo },
+      all: tiles.map(function (t) { return { id: t.id, t: t.t, red: !!t.red, gem: t.gem || null, pochi: !!t.pochi }; }), resp: [] };
     var dead = tiles.slice(tiles.length - 14);
     var wall = tiles.slice(0, tiles.length - 14);
     var h = this.h = {
@@ -1222,7 +1239,7 @@ if (typeof module !== 'undefined' && module.exports) require('./score.js');
       discT: [new Int8Array(34), new Int8Array(34), new Int8Array(34)],
       rii: [null, null, null], fur: [{ temp: false, perm: false }, { temp: false, perm: false }, { temp: false, perm: false }],
       chiUsed: [0, 0, 0], noCall: true, phase: 'DRAW', cur: this.dealer, drawn: null, rinshan: false,
-      last: null, pendRii: null, calls: null, waits: [null, null, null], sh: [9, 9, 9], res: null, all: tiles, fever: null
+      last: null, pendRii: null, calls: null, waits: [null, null, null], sh: [9, 9, 9], res: null, all: tiles, fever: null, rec: rec
     };
     this.handNo++;
     var k, s;
@@ -1362,6 +1379,7 @@ if (typeof module !== 'undefined' && module.exports) require('./score.js');
 
   G.respond = function (r) {
     var h = this.h;
+    if (h.rec) h.rec.resp.push(JSON.parse(JSON.stringify(r)));
     if (h.phase === 'TURN') return this.respondTurn(r);
     if (h.phase === 'CALLS') return this.respondCall(r);
     throw new Error('respond in phase ' + h.phase);
@@ -1371,7 +1389,11 @@ if (typeof module !== 'undefined' && module.exports) require('./score.js');
   // 7p / 7s held as a closed triplet (or ankan) in a closed hand, at the moment of declaring riichi: fever (one suit) / double fever (both suits)
   G.feverLevelAfter = function (seat, id) {
     var h = this.h;
-    if (!this.isMenzen(seat) || h.fever) return 0;
+    if (h.fever) return 0;
+    if (!this.isMenzen(seat)) {   // only with BOTH 秋 and 緑5m: exactly one meld, a pon of something other than 7 (no chi, no second meld, no 7 pon)
+      var ms = h.melds[seat];
+      if (!(this.hasFlower(seat, 36) && this.hasGemOwned(seat, 'turquoise')) || ms.length !== 1 || ms[0].kind !== 'pon' || ms[0].tiles[0].t === 15 || ms[0].tiles[0].t === 24) return 0;
+    }
     var c = countsOf(h.hands[seat]), i, tt = -1;
     for (i = 0; i < h.hands[seat].length; i++) if (h.hands[seat][i].id === id) { tt = h.hands[seat][i].t; break; }
     if (tt < 0) return 0;
@@ -1871,6 +1893,7 @@ if (typeof module !== 'undefined' && module.exports) require('./score.js');
       var d = h.disc[s];
       if (d.length > 0 && d.every(function (e) { return !e.called && isYaochu(e.tile.t); })) nag.push(s);
     }
+    if (h.fever) nag = [];   // once a fever riichi has been declared there is no nagashi mangan
     if (nag.length) {
       var D = this.rng, self = this;
       var res = { type: 'nagashi', nagashi: [], dPts: dPts, dChips: dCh, returned: [] };
@@ -3399,6 +3422,166 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
     return { act: 'discard', id: h.drawn.id, riichi: 0 };
   }
 
+  // ---------- 牌譜 (kifu): bookmark a finished hand and review it move by move with every hand open ----------
+  var KIFU_KEY = 'mj-kifu-v1', KIFU_MAX = 30, KF = { rec: null, n: 0, total: 0, id: '', label: '', list: [] };
+  // storage: logged in -> the account's own Firestore collection players/{uid}/kifu (any browser); logged out -> this browser only
+  function kifuOnline() { return !!(bkReady() && session && session.uid); }
+  function kifuLocalLoad() { try { var a = JSON.parse(localStorage.getItem(KIFU_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function kifuLocalStore(a) { try { localStorage.setItem(KIFU_KEY, JSON.stringify(a)); return true; } catch (e) { return false; } }
+  function kifuMetas() {   // -> Promise of [{id,label,ts,mode}] newest first
+    if (!kifuOnline()) return Promise.resolve(kifuLocalLoad().map(function (k) { return { id: k.uid, label: k.label, ts: k.ts, mode: k.mode }; }).reverse());
+    return fsCall('GET', '/players/' + session.uid + '/kifu?pageSize=100&mask.fieldPaths=label&mask.fieldPaths=ts&mask.fieldPaths=mode').then(function (r) {
+      return ((r && r.documents) || []).map(function (d) { var o = docObj(d); return { id: d.name.split('/').pop(), label: o.label || '', ts: o.ts || 0, mode: o.mode || 'normal' }; }).sort(function (a, b) { return b.ts - a.ts; });
+    });
+  }
+  function kifuFetch(id) {
+    if (!kifuOnline()) return Promise.resolve(kifuLocalLoad().filter(function (k) { return k.uid === id; })[0] || null);
+    return fsCall('GET', '/players/' + session.uid + '/kifu/' + encodeURIComponent(id)).then(function (d) { if (!d) return null; var o = docObj(d); try { return JSON.parse(o.data); } catch (e) { return null; } });
+  }
+  function kifuPut(ent) {
+    if (!kifuOnline()) { var l = kifuLocalLoad(); l.push(ent); return kifuLocalStore(l) ? Promise.resolve() : Promise.reject({ message: 'ブラウザの容量不足' }); }
+    return fsCall('PATCH', '/players/' + session.uid + '/kifu/' + encodeURIComponent(ent.uid), { fields: { label: toFS(ent.label), ts: toFS(ent.ts), mode: toFS(ent.mode || 'normal'), data: toFS(JSON.stringify(ent)) } });
+  }
+  function kifuRemove(id) {
+    if (!kifuOnline()) { var l = kifuLocalLoad().filter(function (k) { return k.uid !== id; }); kifuLocalStore(l); return Promise.resolve(); }
+    return fsCall('DELETE', '/players/' + session.uid + '/kifu/' + encodeURIComponent(id));
+  }
+  function kifuCurrentRec() {   // the hand that just ended: host/CPU has the engine record, an online guest gets it from the host's view
+    var h = game && game.h;
+    if (h && h.rec && h.res) return { pre: h.rec.pre, all: h.rec.all, resp: h.rec.resp, res: h.res, names: NAMES.slice(), mode: game.mode, uid: h.rec.uid };
+    if (S.kifuRec) return S.kifuRec;
+    return null;
+  }
+  function kifuSave(btn) {
+    var rec = kifuCurrentRec();
+    if (!rec) return;
+    rec.uid = rec.uid || ('k' + Date.now() + Math.floor(Math.random() * 1000));
+    if (game.h && game.h.rec) game.h.rec.uid = rec.uid; else if (S.kifuRec) S.kifuRec.uid = rec.uid;
+    btn.disabled = true; btn.textContent = '保存中…';
+    kifuMetas().then(function (list) {
+      if (list.some(function (k) { return k.id === rec.uid; })) { btn.textContent = '✔ ブックマーク済み'; return; }
+      if (list.length >= KIFU_MAX) { btn.textContent = '保存は' + KIFU_MAX + '局までです(牌譜検討で削除してください)'; btn.disabled = false; return; }
+      var res = null; try { res = JSON.parse(JSON.stringify(rec.res)); } catch (e) { }
+      var who = ((res && res.wins) || []).map(function (w) { return rec.names[w.seat]; }).join('・'), pre = rec.pre;
+      var label = (pre.roundWind === 0 ? '東' : '南') + (pre.kyoku + 1) + '局' + (pre.honba ? ' ' + pre.honba + '本場' : '') + ' ' + ({ tsumo: 'ツモ', ron: 'ロン', draw: '流局', nagashi: '流し満貫' })[res && res.type] + (who ? ' ' + who : '');
+      var ent = { uid: rec.uid, ts: Date.now(), label: label, mode: rec.mode, names: rec.names, pre: rec.pre, all: rec.all, resp: rec.resp, res: res };
+      return kifuPut(ent).then(function () { btn.textContent = '✔ ブックマーク済み(' + (list.length + 1) + '/' + KIFU_MAX + ')' + (kifuOnline() ? '' : ' ※ログインするとアカウントに保存されます'); });
+    }).catch(function (e) { btn.disabled = false; btn.textContent = '保存できませんでした: ' + ((e && (e.message || e.code)) || ''); });
+  }
+  function kifuListOpen() {
+    showModal('<h2>牌譜検討</h2><p>読み込み中…</p>');
+    kifuMetas().then(function (list) {
+      KF.list = list;
+      var on = kifuOnline(), loc = on ? kifuLocalLoad() : [];
+      var h = '<h2>牌譜検討</h2><p class="muted" style="font-size:12px">局終了画面の「ブックマーク」で保存した局(最大' + KIFU_MAX + '局)を、全員の手牌を開いた状態で1手ずつ見返せます。 保存 ' + list.length + '/' + KIFU_MAX + '</p>' +
+        (on ? '<p class="muted" style="font-size:12px">ログイン中のアカウントに保存されています(別のブラウザでも見られます)。</p>' : '<p class="muted" style="font-size:12px">未ログインのため、このブラウザの中だけに保存されます。ログインすると、アカウントごとに保存され、ブラウザを変えても見られます。</p>');
+      if (!list.length) h += '<p>保存された局はありません。</p>';
+      else h += '<div class="kf-list">' + list.map(function (k) {
+        var d = new Date(k.ts), ds = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+        return '<div class="kf-row"><div><b>' + esc(k.label) + '</b><div class="muted" style="font-size:12px">' + ds + (k.mode === 'dopa' ? ' ・ドパ' : k.mode === 'dopadopa' ? ' ・ドパドパ' : '') + '</div></div><span><button class="btn go" data-act="kf-open" data-id="' + esc(k.id) + '">検討</button> <button class="btn ghost" data-act="kf-del" data-id="' + esc(k.id) + '">削除</button></span></div>';
+      }).join('') + '</div>';
+      if (on && loc.length) h += '<p style="margin-top:10px"><button class="btn ghost" data-act="kf-migrate">この端末にある牌譜(' + loc.length + '局)をアカウントに移す</button></p>';
+      h += '<div class="foot"><button class="btn ghost" data-act="closemodal">閉じる</button></div>';
+      showModal(h);
+    }, function (e) { showModal('<h2>牌譜検討</h2><p>牌譜を読み込めませんでした。' + esc((e && (e.message || e.code)) || '') + '</p><div class="foot"><button class="btn ghost" data-act="closemodal">閉じる</button></div>'); });
+  }
+  function kifuDelete(id) { kifuRemove(id).then(kifuListOpen, kifuListOpen); }
+  function kifuMigrate() {
+    var loc = kifuLocalLoad(); if (!kifuOnline() || !loc.length) return;
+    showModal('<h2>牌譜検討</h2><p>アカウントに移しています…</p>');
+    kifuMetas().then(function (list) {
+      var room = KIFU_MAX - list.length, have = {}, moved = [], seq = Promise.resolve();
+      list.forEach(function (k) { have[k.id] = 1; });
+      loc.forEach(function (k) { if (have[k.uid]) { moved.push(k.uid); } else if (room > 0) { room--; moved.push(k.uid); seq = seq.then(function () { return kifuPut(k); }); } });
+      return seq.then(function () { kifuLocalStore(loc.filter(function (k) { return moved.indexOf(k.uid) < 0; })); });
+    }).then(kifuListOpen, kifuListOpen);
+  }
+  function kfGame(rec) {
+    var g = new MJ.Game({ mode: rec.mode, names: rec.names });
+    g.P.forEach(function (p, i) { p.score = rec.pre.P[i].score; p.chips = rec.pre.P[i].chips; });
+    ['roundWind', 'kyoku', 'dealer', 'honba', 'kyotaku', 'handNo'].forEach(function (k) { g[k] = rec.pre[k]; });
+    g.startHand(rec.all.map(function (t) { return Object.assign({}, t); }));
+    return g;
+  }
+  function kfRun(rec, n) {   // replay until n actions (passes are not counted) have been made
+    var g = kfGame(rec), evs = [], cnt = 0, label = '配牌', i = 0, nm = rec.names;
+    g.ev = function (name, d) { evs.push([name, d]); };
+    var q = g.advance();
+    while (i < rec.resp.length && q.kind !== 'end') {
+      var r = rec.resp[i++]; evs.length = 0;
+      g.respond(r);
+      if (r.act !== 'pass') {
+        cnt++;
+        label = kfLabel(evs, r, nm);
+        if (cnt >= n) break;
+      }
+      q = g.advance();
+    }
+    return { g: g, cnt: cnt, label: label };
+  }
+  function kfLabel(evs, r, nm) {
+    var out = [];
+    evs.forEach(function (e) {
+      var name = e[0], d = e[1] || {};
+      if (name === 'discard') out.push(nm[d.seat] + ': ' + (r.riichi ? (r.riichi === 2 ? 'オープンリーチ ' : r.riichi === 3 ? 'フィーバーリーチ ' : 'リーチ ') : '') + '打 ' + MJ.typeName(d.tile.t) + (d.tile.red ? '(赤)' : d.tile.gem ? '(' + MJ.GEMS[d.tile.gem].name + ')' : ''));
+      else if (name === 'nuki') out.push(nm[d.seat] + ': 北(5萬)抜き');
+      else if (name === 'flower') out.push(nm[d.seat] + ': ' + (MJ.NAMES[d.tile.t] || '花') + ' 抜き');
+      else if (name === 'meld') out.push(nm[d.seat] + ': ' + ({ pon: 'ポン', chi: 'チー', minkan: 'カン' })[d.meld.kind]);
+      else if (name === 'ankan' || name === 'kakan') out.push(nm[d.seat] + ': ' + (name === 'ankan' ? '暗槓' : '加槓'));
+    });
+    if (r.act === 'tsumo') out.push('ツモ和了'); else if (r.act === 'ron') out.push('ロン和了');
+    return out.length ? out.join(' / ') : String(r.act);
+  }
+  function kifuOpen(id) {
+    showModal('<h2>牌譜検討</h2><p>読み込み中…</p>');
+    kifuFetch(id).then(function (rec) {
+      if (!rec) { kifuListOpen(); return; }
+      KF.rec = rec; KF.id = id; KF.total = kfRun(rec, 1e9).cnt; kifuGo(0);
+    }, function () { kifuListOpen(); });
+  }
+  function kifuGo(n) {
+    if (!KF.rec) return;
+    n = Math.max(0, Math.min(KF.total, n)); KF.n = n;
+    var out = kfRun(KF.rec, n), sg = game, sn = NAMES;
+    try { game = out.g; NAMES = KF.rec.names; showModal(kifuHTML(out)); }
+    catch (e) { showModal('<h2>牌譜検討</h2><p>この牌譜を再生できませんでした。</p><div class="foot"><button class="btn ghost" data-act="kf-list">一覧へ</button></div>'); }
+    finally { game = sg; NAMES = sn; }
+    var sh = $('#modal .sheet'); if (sh) sh.classList.add('kf');
+  }
+  function kifuHTML(out) {
+    var g = out.g, h = g.h, rec = KF.rec, html = '';
+    var o = g.omoteInds(), dora = tilesHTML(o, 'sm');
+    for (var i = o.length; i < 5; i++) dora += backHTML('sm');
+    html += '<h2>牌譜検討 <small style="font-size:13px;font-weight:400">' + esc(rec.label) + '</small></h2>' +
+      '<div class="info" style="margin:6px 0"><span class="round">' + roundLabel() + '</span><span class="kv">本場 <b>' + g.honba + '</b></span><span class="kv">供託 <b>' + g.kyotaku + '</b></span><span class="kv">残り <b>' + g.rem() + '</b></span><span class="dora-row"><span class="lbl">ドラ表示</span>' + dora + '</span></div>';
+    for (var k = 0; k < 3; k++) {
+      var s = (g.dealer + k) % 3, hand = h.hands[s].slice(), dr = (h.drawn && h.phase === 'TURN' && h.cur === s) ? h.drawn : null;
+      if (dr) hand = hand.filter(function (t) { return t !== dr; });
+      var w = h.waits[s], wt = [];
+      if (w) for (var t = 0; t < 34; t++) if (w[t]) wt.push(MJ.typeName(t));
+      var r = h.rii[s];
+      html += '<section class="seatbox' + (dr ? ' active' : '') + (r ? ' riichi' : '') + '" style="margin:8px 0">' + seatHeader(s) +
+        '<div class="badges">' + badgesFor(s) + (wt.length ? '<span class="badge">待ち ' + wt.join(' ') + '</span>' : '') + '</div>' +
+        '<div class="ohand">' + tilesHTML(sortTiles(hand), 'sm') + (dr ? '<span style="margin-left:8px">' + tileHTML(dr, 'sm') + '</span>' : '') + '</div>' +
+        extrasFor(s, true) + riverHTML(s) + '</section>';
+    }
+    html += '<div class="kf-bar" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0"><button class="btn ghost" data-act="kf-first">⏮</button><button class="btn ghost" data-act="kf-prev">◀</button>' +
+      '<b>' + KF.n + ' / ' + KF.total + '</b><button class="btn ghost" data-act="kf-next">▶</button><button class="btn ghost" data-act="kf-last">⏭</button>' +
+      '<input type="range" id="kf-range" min="0" max="' + KF.total + '" value="' + KF.n + '" style="flex:1;min-width:120px"></div>' +
+      '<div class="muted" style="margin:4px 0 8px">' + (KF.n ? esc(out.label) : '配牌(親が最初の牌をツモったところ)') + '</div>';
+    if (KF.n >= KF.total && rec.res) {
+      var sg2 = game;
+      try { html += resultHTML(rec.res).replace(/<div class="foot">[\s\S]*$/, ''); } catch (e) { html += '<div class="res-card">結果: ' + esc(rec.label) + '</div>'; }
+    }
+    html += '<div class="foot"><button class="btn ghost" data-act="kf-list">一覧へ</button><button class="btn ghost" data-act="closemodal">閉じる</button></div>';
+    return html;
+  }
+  document.addEventListener('input', function (e) { if (e.target && e.target.id === 'kf-range' && KF.rec) kifuGo(+e.target.value); });
+  document.addEventListener('keydown', function (e) {
+    var m = $('#modal'); if (!m || m.hidden || !KF.rec || !$('#kf-range')) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); kifuGo(KF.n + 1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); kifuGo(KF.n - 1); }
+  });
+
   // ---------- events ----------
   function onEvent(name, d) {
     var h = game.h;
@@ -4233,7 +4416,11 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
       '<h1>三麻 祝儀麻雀</h1>' +
       '<p>3人麻雀・35000点持ち35000点返し・半荘戦。ジュエル牌と花牌が入る独自ルールです。CPU2人はモンテカルロ法の期待値(点数+祝儀)で打牌・リーチ・鳴きを決めます。</p>' +
       '<div class="actions" style="justify-content:center;margin-top:14px">' + (saveInfo() ? '<button class="btn go" data-act="resume">▶ 続きから <small>(' + esc(saveInfo().label) + ')</small></button>' : '<button class="btn go" data-act="start" data-mode="normal">CPU対局(ノーマル)</button><button class="btn go" data-act="start" data-mode="dopa" style="background:#b8478c">CPU(ドパ)</button><button class="btn go" data-act="start" data-mode="dopadopa" style="background:#8a2be2">CPU(ドパドパ)</button>') + '<button class="btn go" data-act="online">' + (lastRoom() ? 'オンライン対局に戻る' : 'オンライン対局') + '</button>' + '<button class="btn" data-act="simsetup" style="background:var(--tile)">シミュレーション</button><button class="btn" data-act="rules" style="background:var(--tile)">ルール確認</button></div>' +
-      '<div class="actions" style="justify-content:center;margin-top:8px"><button class="btn" data-act="openrank" style="background:var(--tile)">🏆 ランキング</button><button class="btn" data-act="openrecord" style="background:var(--tile)">📊 マイ成績</button><button class="btn" data-act="openstyle" style="background:var(--tile)">🔍 打ち筋分析</button></div>' + yakumanHTML() + '</div>';
+      '<div class="actions" style="justify-content:center;margin-top:8px"><button class="btn" data-act="openrank" style="background:var(--tile)">🏆 ランキング</button><button class="btn" data-act="openrecord" style="background:var(--tile)">📊 マイ成績</button><button class="btn" data-act="openstyle" style="background:var(--tile)">🔍 打ち筋分析</button><button class="btn" data-act="openkifu" style="background:var(--tile)">📖 牌譜検討</button></div>' + yakumanHTML() + siteLinksHTML() + '</div>';
+  }
+  function siteLinksHTML() {   // links to the static pages (only in the hosted build)
+    if (!(window.MJ_FIREBASE && window.MJ_FIREBASE.apiKey)) return '';
+    return '<p class="muted" style="text-align:center;font-size:12px;margin:18px 0 6px"><a href="about.html">遊び方・運営者情報</a> ・ <a href="privacy.html">プライバシーポリシー</a> ・ <a href="contact.html">お問い合わせ</a></p>';
   }
   function badgesFor(s) {
     var h = game.h, b = '';
@@ -4569,7 +4756,8 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
       '<li>萬子は1・9のみ。5萬(4枚)は北として扱う幺九牌で、国士無双・クンツァイト等でも北として数えます。抜くかどうかは自分で選べ(抜けば抜きドラ)、手牌で使ってもドラです。赤・ジュエルの5萬でも抜きドラとして+1翻のみです(祝儀は別に加算)。花牌(春夏秋冬)は配牌・ツモ時に自動で抜きます。</li>' +
       '<li>祝儀(チップ)1枚=1000点。一発・赤・裏ドラ1つにつき1枚(誰かが鳴く・カン・北の抜きをすると、全員の一発は消えます)。ツモは2人から、ロンは放銃者から受け取ります。ツモ損あり。</li>' +
       '<li>ロンはダブロン・トリプルロンあり。積み棒と供託は頭ハネ。ドラ表示は表のみで、リーチ和了時に裏ドラを見ます。</li>' +
-      '<li>流し満貫あり(リーチ棒は返却、積み棒+1、親は流れず、サイコロ2個の合計ぶん相手2人から祝儀)。</li>' +
+      '<li>【四喜和】自分の抜き北も使用済みとして数えます。東南西が刻子で、抜き北が2枚=小四喜、3枚以上=大四喜。手牌に北を持って他家の抜き北をロンする小四喜・大四喜もできます。</li>' +
+      '<li>流し満貫あり(フィーバーリーチが成立した局は成立しません。リーチ棒は返却、積み棒+1、親は流れず、サイコロ2個の合計ぶん相手2人から祝儀)。</li>' +
       '<li>表示牌・裏ドラ表示牌(裏はリーチ和了時のみ)に出た花牌・ジュエル牌・赤牌は、和了者がその効果を使えます。赤牌が表示牌に出ると赤ドラと同じく祝儀+1枚、ジュエル牌が表示牌に出るとそのジュエルの祝儀(ターコイズ+3など)も加算され、オールスター(赤5筒・赤5索・赤5萬)や四花・四北の枚数にも数えます。</li>' +
       '<li>翻数と祝儀: 混全帯幺九(チャンタ)は門前4翻・鳴き2翻で祝儀+1枚、純全帯幺九(純チャン)は門前6翻・鳴き4翻で祝儀+3枚。混老頭・小三元・二盃口は祝儀+5枚、槍槓・三色同刻・三槓子は祝儀+10枚、嶺上開花は祝儀+1枚。</li>' +
       '<li>4枚使い七対子: 同じ牌4枚を2組の対子として使えます。1組につき祝儀+5枚。</li>' +
@@ -4578,7 +4766,7 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
       '<li>オープンリーチは2翻。リーチしていない人が振り込むと役満払い。副露してリーチしている場合も、ツモ和了なら門前清自摸和(1翻)が付きます。</li>' +
       '<li>四花: 1人で花牌4枚をすべて抜く(表・裏ドラ表示牌に出た花牌も含めて4枚そろう)と、和了時に祝儀+5枚。四北: 5萬4枚をすべて抜く・手牌で使う(表・裏ドラ表示牌の5萬も含む)と、和了時に祝儀+3枚。</li>' +
       '<li>【ドパ】5の牌に加え、全種類の牌から1枚ずつランダムにジュエル効果を持ち(毎局抽選)、数え役満は15翻以上、白ぽっちは3枚。【ドパドパ】同2枚ずつ、17翻以上、白ぽっち4枚。ドパ系は成績・ランキングに反映されず、半荘の最高祝儀枚数だけ個人記録に残ります。</li>' +
-      '<li>【フィーバーリーチ】7筒または7索を確定暗刻(暗槓、または待ちのどの読み方でも必ず暗刻になる3枚。七対子・七対子形は不可)で持つ門前の手で、テンパイでリーチするとき選べます。全員の手牌が公開され全員ツモ切り。フィーバーした本人のみ和了でき、1回和了か流局まで継続(7筒7索ともに暗刻ならダブルフィーバーで2回和了まで)。公開時に待ち牌が山にないと即流局。白ぽっちはツモのみ。</li>' +
+      '<li>【フィーバーリーチ】7筒または7索を確定暗刻(暗槓、または待ちのどの読み方でも必ず暗刻になる3枚。七対子・七対子形は不可)で持つ門前の手で、テンパイでリーチするとき選べます(秋と緑5mの両方を抜いているときだけ、7以外の刻子をポン1回だけした手でも可。片方だけ、チー、2回副露、7のポンは不可)。全員の手牌が公開され全員ツモ切り。フィーバーした本人のみ和了でき、1回和了か流局まで継続(7筒7索ともに暗刻ならダブルフィーバーで2回和了まで)。公開時に待ち牌が山にないと即流局。白ぽっちはツモのみ。</li>' +
       '<li>数え役満(13翻以上)で和了すると祝儀+5枚。夏の効果で数え役満に昇格した場合は祝儀+3枚です(サイコロはありません)。</li>' +
       '<li>本役満で和了すると祝儀に5枚と20面サイコロの出目が加算されます(オープンリーチの放銃による役満払いは対象外)。リーチ後に引いた加槓可能な牌は、ポンした牌なら加槓できます。</li>' +
       '<li>「リーチして和了なら上位の効果」のもの(春の大きい目、冬の下段など)は、副露していてリーチなしなら下位の効果になります。</li></ul>' +
@@ -4668,7 +4856,7 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
     }
     if (res.fever) html += '<div class="res-card"><div class="big" style="color:#e0463a">' + (res.fever.level > 1 ? 'ダブルフィーバー' : 'フィーバー') + ' ' + esc(NAMES[res.fever.seat]) + '</div><div>' + (res.fever.n >= res.fever.need ? '和了 ' + res.fever.n + '/' + res.fever.need + '回でフィーバー終了' : res.fever.n ? '和了 ' + res.fever.n + '/' + res.fever.need + '回(待ち牌が尽きてフィーバー終了)' : '和了できず(待ち牌が山になくフィーバー終了)') + '</div></div>';
     html += scoreTable(res);
-    html += '<div class="foot"><button class="btn go" data-act="nexthand">' + (isLastHand(res) ? '最終結果へ' : '次の局へ') + '</button></div>';
+    html += '<div class="foot">' + (kifuCurrentRec() ? '<button class="btn ghost" data-act="kifusave">🔖 ブックマーク</button>' : '') + '<button class="btn go" data-act="nexthand">' + (isLastHand(res) ? '最終結果へ' : '次の局へ') + '</button></div>';
     return html;
   }
   function isLastHand(res) {
@@ -4941,6 +5129,7 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
       if (online && O.dealer0 !== undefined) game.dealer = O.dealer0;
     }
     S.cpuMode = game.mode || 'normal'; if (O) O.mode = game.mode || 'normal';
+    game.recording = true;
     game.ev = online ? function (n, d) {
       onEvent(n, d);
       var w = evToWire(n, d); if (w) { w.id = ++O.evId; O.evLog.push(w); if (O.evLog.length > 60) O.evLog.shift(); }
@@ -5295,6 +5484,7 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
       if (st.cpu || a === 0) return;
       var ex = { seq: seq, names: olNamesFor(a), events: O.evLog.slice(-30).map(function (e) { return evForView(e, a); }), thinking: thinking >= 0 ? (thinking - a + 3) % 3 : -1,
         turnSeat: turnSeat === null || turnSeat === undefined ? -1 : (turnSeat - a + 3) % 3, remain: remain || 0, away: !!st.away, over: !!game.over };
+      if (game.h && game.h.phase === 'END' && game.h.rec && game.h.res) { try { ex.kifu = { pre: game.h.rec.pre, all: game.h.rec.all, resp: game.h.rec.resp, res: JSON.parse(JSON.stringify(game.h.res)), names: NAMES.slice(), mode: game.mode }; } catch (e) { } }
       var data;
       try { data = game.serializeView(a, req && req.seat === a ? req : null, ex); } catch (e) { return; }
       jobs.push(rt('PUT', 'rooms/' + O.code + '/views/' + st.uid, { seq: seq, data: data }).catch(function () { }));
@@ -5413,6 +5603,7 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
       matchStats = blankProfile(); matchWins = []; matchPair = [0, 0, 0]; hideModal();
     }
     game = v.game; if (ex.over) game.over = true; NAMES = ex.names || NAMES; S.phase = 'play';
+    S.kifuRec = ex.kifu || null;
     if (game.handNo !== prevHand) { S.noCall = false; S.selected = null; S.riichiMode = 0; }
     var maxEv = O.lastEv;
     (ex.events || []).forEach(function (e) {
@@ -5535,6 +5726,15 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
     if (a === 'adminlogin') { var pw = ($('#adm-pw') || {}).value || ''; if (pw === ADMIN_PW) { S.admin = true; adminList(); } else { showModal(adminLoginHTML('パスワードが違います')); } return; }
     if (a === 'adminlist') { adminList(); return; }
     if (a === 'cpuopen') { cpuOpen(); return; }
+    if (a === 'kifusave') { kifuSave(b); return; }
+    if (a === 'openkifu' || a === 'kf-list') { kifuListOpen(); return; }
+    if (a === 'kf-open') { kifuOpen(b.dataset.id); return; }
+    if (a === 'kf-del') { kifuDelete(b.dataset.id); return; }
+    if (a === 'kf-migrate') { kifuMigrate(); return; }
+    if (a === 'kf-first') { kifuGo(0); return; }
+    if (a === 'kf-prev') { kifuGo(KF.n - 1); return; }
+    if (a === 'kf-next') { kifuGo(KF.n + 1); return; }
+    if (a === 'kf-last') { kifuGo(KF.total); return; }
     if (a === 'histopen') { histOpen(''); return; }
     if (a === 'histmeasure') { histMeasure(); return; }
     if (a === 'cpumeasure') { cpuMeasure(); return; }
@@ -5689,7 +5889,7 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
     $('#btn-settings').addEventListener('click', function () { showModal(settingsHTML()); });
     renderAll();
   }
-  window.MJUI = { _cpuOpen: function () { cpuOpen(); }, _submit: function () { return submitMatchResult(); }, _showRes: function (res) { showModal(resultHTML(res)); }, _cutin: function (id, who, gain, first) { var c = CUTINS.filter(function (x) { return x.id === id; })[0]; return cutinFx({ seat: 0, tsumo: true }, c, gain, first); }, _special: specialVoice, _bigFx: bigFx, _winSnap: function (w) { return winSnap(w); }, _snapHTML: snapHTML, _bk: function (f, x) { return bkCall(f, x); }, init: init, S: S, getGame: function () { return game; }, startMatch: startMatch, _wildHTML: wildHTML, _show: showModal, _render: renderAll };
+  window.MJUI = { _kifu: { run: function (rec, n) { return kfRun(rec, n); }, load: kifuLocalLoad, metas: kifuMetas, open: kifuOpen }, _cpuOpen: function () { cpuOpen(); }, _submit: function () { return submitMatchResult(); }, _showRes: function (res) { showModal(resultHTML(res)); }, _cutin: function (id, who, gain, first) { var c = CUTINS.filter(function (x) { return x.id === id; })[0]; return cutinFx({ seat: 0, tsumo: true }, c, gain, first); }, _special: specialVoice, _bigFx: bigFx, _winSnap: function (w) { return winSnap(w); }, _snapHTML: snapHTML, _bk: function (f, x) { return bkCall(f, x); }, init: init, S: S, getGame: function () { return game; }, startMatch: startMatch, _wildHTML: wildHTML, _show: showModal, _render: renderAll };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 
