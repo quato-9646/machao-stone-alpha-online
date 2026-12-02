@@ -4409,6 +4409,7 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
     el.innerHTML = S.banner ? '<span class="' + S.banner.cls + '">' + S.banner.text + '</span>' : '';
     el.className = 'fx' + (S.banner && S.banner.cls === 'riichi' ? ' riichi-bg' : '');
   }
+  var APP_VERSION = 70;
   function startHTML() {
     var demo = [[27 + 0], [32], [33]];
     return '<div class="start"><div class="tiles">' +
@@ -4416,7 +4417,7 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
       '<h1>三麻 祝儀麻雀</h1>' +
       '<p>3人麻雀・35000点持ち35000点返し・半荘戦。ジュエル牌と花牌が入る独自ルールです。CPU2人はモンテカルロ法の期待値(点数+祝儀)で打牌・リーチ・鳴きを決めます。</p>' +
       '<div class="actions" style="justify-content:center;margin-top:14px">' + (saveInfo() ? '<button class="btn go" data-act="resume">▶ 続きから <small>(' + esc(saveInfo().label) + ')</small></button>' : '<button class="btn go" data-act="start" data-mode="normal">CPU対局(ノーマル)</button><button class="btn go" data-act="start" data-mode="dopa" style="background:#b8478c">CPU(ドパ)</button><button class="btn go" data-act="start" data-mode="dopadopa" style="background:#8a2be2">CPU(ドパドパ)</button>') + '<button class="btn go" data-act="online">' + (lastRoom() ? 'オンライン対局に戻る' : 'オンライン対局') + '</button>' + '<button class="btn" data-act="simsetup" style="background:var(--tile)">シミュレーション</button><button class="btn" data-act="rules" style="background:var(--tile)">ルール確認</button></div>' +
-      '<div class="actions" style="justify-content:center;margin-top:8px"><button class="btn" data-act="openrank" style="background:var(--tile)">🏆 ランキング</button><button class="btn" data-act="openrecord" style="background:var(--tile)">📊 マイ成績</button><button class="btn" data-act="openstyle" style="background:var(--tile)">🔍 打ち筋分析</button><button class="btn" data-act="openkifu" style="background:var(--tile)">📖 牌譜検討</button></div>' + yakumanHTML() + siteLinksHTML() + '</div>';
+      '<div class="actions" style="justify-content:center;margin-top:8px"><button class="btn" data-act="openrank" style="background:var(--tile)">🏆 ランキング</button><button class="btn" data-act="openrecord" style="background:var(--tile)">📊 マイ成績</button><button class="btn" data-act="openstyle" style="background:var(--tile)">🔍 打ち筋分析</button><button class="btn" data-act="openkifu" style="background:var(--tile)">📖 牌譜検討</button></div>' + yakumanHTML() + siteLinksHTML() + '<div class="muted" style="text-align:center;font-size:11px;margin-top:10px">Version ' + APP_VERSION + '</div></div>';
   }
   function siteLinksHTML() {   // links to the static pages (only in the hosted build)
     if (!(window.MJ_FIREBASE && window.MJ_FIREBASE.apiKey)) return '';
