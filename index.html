@@ -1307,8 +1307,8 @@ if (typeof module !== 'undefined' && module.exports) require('./score.js');
       haitei: tsumo && this.rem() === 0 && !h.rinshan,
       houtei: !tsumo && this.rem() === 0 && !flags.chankan,
       rinshan: tsumo && h.rinshan, chankan: !!flags.chankan,
-      tenhou: tsumo && seat === this.dealer && firstGo && !h.rinshan,
-      chiihou: tsumo && seat !== this.dealer && firstGo && !h.rinshan,
+      tenhou: tsumo && seat === this.dealer && firstGo,
+      chiihou: tsumo && seat !== this.dealer && firstGo,   // a rinshan draw after a haipai 北/flower pull still counts (any call or kan clears noCall)
       omoteInds: this.omoteInds(), uraInds: flags.preview ? [] : this.uraInds(), score: this.P[seat].score,
       flip: flags.preview ? [] : this.flipStacks(), rng: this.rng, expect: flags.preview ? true : this.expectDice,
       kazoeMin: this.mode === 'dopadopa' ? 17 : this.mode === 'dopa' ? 15 : 13,
@@ -5895,3 +5895,4 @@ var MJ = (typeof module !== 'undefined' && module.exports) ? require('./core.js'
 
 
 </script>
+
